@@ -23,11 +23,15 @@ pub struct Event {
     pub timestamp: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum BootDependencyError {
     EmptyDependencyName,
     DuplicateDependency(String),
     EmptyEventSubject,
+    /// Filesystem failure during store persistence.
+    Io(std::io::Error),
+    /// A malformed line in the store file (1-based line number).
+    CorruptLine(usize),
 }
 
 impl fmt::Display for BootDependencyError {
@@ -36,6 +40,8 @@ impl fmt::Display for BootDependencyError {
             Self::EmptyDependencyName => write!(f, "dependency name must not be empty"),
             Self::DuplicateDependency(id) => write!(f, "duplicate dependency {:?}", id),
             Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
+            Self::Io(e) => write!(f, "io error: {e}"),
+            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
         }
     }
 }
@@ -92,6 +98,86 @@ impl BootDependency {
     pub fn get_event(&self, id: &str) -> Option<&Event> {
         self.events.get(id)
     }
+
+    /// Iterate over stored dependencys in id order.
+    pub fn dependencys(&self) -> impl Iterator<Item = &Dependency> {
+        self.dependencys.values()
+    }
+
+    /// Iterate over recorded events in id order.
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.events.values()
+    }
+
+    /// Persist dependencys and events to `path` in a tab-separated text
+    /// format. Field tabs/newlines are flattened to spaces on write.
+    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        let mut out = String::new();
+        for m in self.dependencys.values() {
+            out.push_str(&format!(
+                "M\t{}\t{}\t{}\t{}\n",
+                flat(&m.id),
+                flat(&m.name),
+                flat(&m.kind),
+                flat(&m.detail)
+            ));
+        }
+        for e in self.events.values() {
+            out.push_str(&format!(
+                "E\t{}\t{}\t{}\t{}\n",
+                flat(&e.id),
+                flat(&e.subject),
+                flat(&e.detail),
+                e.timestamp
+            ));
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, out)
+    }
+
+    /// Load dependencys and events previously written by
+    /// [`BootDependency::save_to`]. A missing file yields an empty store;
+    /// malformed lines are rejected.
+    pub fn load_from(path: &std::path::Path) -> Result<Self, BootDependencyError> {
+        let mut store = Self::new("default");
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
+            Err(e) => return Err(BootDependencyError::Io(e)),
+        };
+        for (lineno, line) in text.lines().enumerate() {
+            let bad = || BootDependencyError::CorruptLine(lineno + 1);
+            let fields: Vec<&str> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["M", id, name, kind, detail] => {
+                    store
+                        .add_dependency(Dependency {
+                            id: (*id).into(),
+                            name: (*name).into(),
+                            kind: (*kind).into(),
+                            detail: (*detail).into(),
+                        })
+                        .map_err(|_| bad())?;
+                }
+                ["E", id, subject, detail, ts] => {
+                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
+                    store
+                        .add_event(Event {
+                            id: (*id).into(),
+                            subject: (*subject).into(),
+                            detail: (*detail).into(),
+                            timestamp,
+                        })
+                        .map_err(|_| bad())?;
+                }
+                _ => return Err(bad()),
+            }
+        }
+        Ok(store)
+    }
 }
 
 #[cfg(test)]
@@ -139,9 +225,19 @@ mod tests {
     #[test]
     fn test_event_validation() {
         let mut m = BootDependency::new("BootDependency");
-        let bad = Event { id: "e1".into(), subject: "".into(), detail: String::new(), timestamp: 0 };
+        let bad = Event {
+            id: "e1".into(),
+            subject: "".into(),
+            detail: String::new(),
+            timestamp: 0,
+        };
         assert!(m.add_event(bad).is_err());
-        let good = Event { id: "e1".into(), subject: "boot".into(), detail: String::new(), timestamp: 1 };
+        let good = Event {
+            id: "e1".into(),
+            subject: "boot".into(),
+            detail: String::new(),
+            timestamp: 1,
+        };
         m.add_event(good).unwrap();
         assert_eq!(m.event_count(), 1);
     }
