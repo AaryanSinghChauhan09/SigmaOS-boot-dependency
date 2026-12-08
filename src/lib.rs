@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn boot_units_collects_wants() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join("sig-bootdep-wants");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("multi-user.target.wants")).unwrap();
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn audit_flags_missing() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join("sig-bootdep-audit");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("multi-user.target.wants")).unwrap();
