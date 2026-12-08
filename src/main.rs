@@ -1,164 +1,67 @@
-//! SigmaOS-boot-dependency — CLI over the persistent dependency store.
-//!
-//! Commands:
-//!   dependency add <id> <name> [kind] [detail]
-//!   dependency list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_BOOT_DEP_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/boot-dependency.db` (default `~/.local/state/...`).
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-boot-dep — boot-path dependency audit.
 
-use std::path::PathBuf;
+use boot_dependency as lib;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use boot_dependency::{BootDependency, Dependency, Event};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("boot-dependency: {msg}");
-    ExitCode::FAILURE
-}
 
 fn usage() -> ! {
-    eprintln!(
-        "usage: boot-dependency [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 dependency add <id> <name> [kind] [detail]\n\
-         \x20 dependency list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
+    eprintln!("usage: sigmaos-boot-dep <cmd> [args]");
+    eprintln!("  audit [target...]   audit boot-path deps for targets (default: sysinit,basic,multi-user,graphical,default)");
+    eprintln!("  units               list collected boot units");
+    eprintln!("  dirs                show unit search dirs");
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_BOOT_DEP_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/boot-dependency.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/boot-dependency.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("boot-dependency.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match BootDependency::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "dependency" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_dependency(Dependency {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+    let dirs = lib::default_dirs();
+    let known = lib::scan_units(&dirs);
+    match args[1].as_str() {
+        "dirs" => {
+            for d in &dirs {
+                println!("{}", d.display());
             }
-            Some("list") => {
-                for m in store.dependencys() {
-                    println!("{}\t{}\t{}\t{}", m.id, m.name, m.kind, m.detail);
-                }
+            ExitCode::SUCCESS
+        }
+        "units" => {
+            let targets = if args.len() > 2 {
+                args[2..].to_vec()
+            } else {
+                lib::default_targets()
+            };
+            let boot = lib::boot_units(&dirs, &targets);
+            for u in &boot {
+                println!("{u}");
             }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+            eprintln!("{} boot units across {} targets", boot.len(), targets.len());
+            ExitCode::SUCCESS
+        }
+        "audit" => {
+            let targets = if args.len() > 2 {
+                args[2..].to_vec()
+            } else {
+                lib::default_targets()
+            };
+            let boot = lib::boot_units(&dirs, &targets);
+            let findings = lib::audit(&boot, &known, &dirs);
+            if findings.is_empty() {
+                println!("ok: no missing deps among {} boot units", boot.len());
+            } else {
+                for f in &findings {
+                    if f.kind == "missing-unit-file" {
+                        println!("{}: wanted by boot target but no unit file", f.unit);
+                    } else {
+                        println!("{}: dep {} does not resolve", f.unit, f.dep);
+                    }
                 }
+                eprintln!("{} findings", findings.len());
+                return ExitCode::FAILURE;
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("dependencys: {}", store.dependency_count());
-            println!("events: {}", store.event_count());
+            ExitCode::SUCCESS
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
