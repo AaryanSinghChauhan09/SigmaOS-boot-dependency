@@ -1,6 +1,6 @@
 ---
 name: sigmaos-boot-dependency-maintenance
-description: Maintain SigmaOS-boot-dependency (system): boot dependency component
+description: "Maintain SigmaOS-boot-dependency (system): boot dependency component"
 ---
 
 # SigmaOS-boot-dependency Maintenance & Parity Skill
