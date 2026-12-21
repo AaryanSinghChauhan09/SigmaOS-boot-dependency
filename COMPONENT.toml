@@ -7,7 +7,7 @@ description = "boot-dependency — boot-path dependency audit"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-boot-dependency"]
 depends_on = []
 
 [maturity]
