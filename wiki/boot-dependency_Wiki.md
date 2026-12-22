@@ -4,7 +4,7 @@ boot dependency component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-boot-dependency`
 - **Maturity:** Implemented
 - **Language:** rust
 
