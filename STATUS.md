@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** boot-dependency — boot-path dependency audit
+- **Description:** Boot-path dependency audit
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-boot-dependency` · Version `0.1.0` · Kind `boot` · Category `Boot`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

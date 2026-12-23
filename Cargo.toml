@@ -3,7 +3,7 @@ name = "SigmaOS-boot-dependency"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "boot-dependency — boot-path dependency audit"
+description = "Boot-path dependency audit"
 
 [lib]
 name = "boot_dependency"

@@ -3,7 +3,7 @@ name = "SigmaOS-boot-dependency"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "boot-dependency — boot-path dependency audit"
+description = "Boot-path dependency audit"
 license = "GPL-3.0-or-later"
 upstream = []
 

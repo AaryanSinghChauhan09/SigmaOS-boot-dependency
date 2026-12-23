@@ -1,6 +1,6 @@
 # SigmaOS-boot-dependency
 
-- **Description:** boot-dependency — boot-path dependency audit
+- **Description:** Boot-path dependency audit
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~447 non-empty LOC
 - **Tests:** `tests/` present
